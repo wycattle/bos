@@ -1,49 +1,46 @@
 '''insem_functions\\is_pregnant.py'''
 import inspect
+from pathlib import Path
 import pandas as pd
 import numpy  as np
 from container import get_dependency
 
+''' returns a weekly df with dates from 2016 and all wy_id cols with preg/not_preg'''
+#The “not blank” values are the strings 'preg' and 'not_preg'.
+
+    # Daily method: create_preg_df_all_dates()
+    # For each cow/date, the value starts as blank/None.
+
+    # A cow/date gets assigned 'preg' or 'not_preg' only when all of these are true:
+
+    # The cow has a current lactation number in wd_lact_num for that date.
+    # The cow exists in start_lact (start_pivot).
+    # The cow exists in ultra_pivot.
+    # That current lactation number L exists in both:
+    # start_lact.columns
+    # ultra_pivot.columns
+    # Then, for that cow/lactation L:
+
+    # 'preg' if:
+
+    # ultra_pivot.loc[cow, L] is not missing/null
+    # and
+    # ultra_pivot.loc[cow, L] < start_lact.loc[cow, L]
+    # 'not_preg' if:
+
+    # ultra_pivot.loc[cow, L] is missing/null
+    # or
+    # ultra_pivot.loc[cow, L] >= start_lact.loc[cow, L]
+    # Otherwise the daily value remains blank/None.
+
+# for blank values check status_col.csv
+
+
+
 class IsPregnant:
 
     def __init__(self):
-
         print(f"IsPregnant instantiated by: {inspect.stack()[1].filename}")
-
-        self.SD = None
-        self.WD = None
-        self.IUB = None
-        self.IUD = None
-        self.MB = None
-        self.DR = None
-        self.MA = None
-        
-        #process
-        self.startdate = None
-        self.lastday  = None
-        self.milk = None
-        self.wet_dry_days_daily = None
-        self.period_daily = None
-
-        self.ultra_4 = None
-        self.ultra_pivot = None
-        self.wd_letters = None
-        self.wd_lact_num = None
-        self.daynums = None
-        self.liters_T = None
-        self.period = None
-        self.start_lact = None
-        self.stop_lact = None
-        self.as_of_date = None
-        
-        #methods
-        self.wet = None
-        self.preg_df_daily = None
-        self.groups_count_daily = None
-        self.preg_df_daily = None
-        self.preg_df_weekly = None
-
-
 
     def load(self):
 
@@ -83,6 +80,7 @@ class IsPregnant:
         self.ultra_4, self.ultra_pivot = self.create_ultra_ok_all_dates()
         self.preg_df_daily  = self.create_preg_df_all_dates()
         self.preg_df_weekly = self.convert_preg_df_to_weekly()
+        self.write_to_csv()
   
 
     def create_ultra_ok_all_dates(self):
@@ -160,6 +158,13 @@ class IsPregnant:
 
         self.preg_df_weekly = weekly
         return self.preg_df_weekly
+
+    def write_to_csv(self):
+        output_dir = Path("/home/alanw/Documents/vsCode_output/insem")
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        self.preg_df_weekly.to_csv( output_dir / "preg_df_weekly.csv")
+        
         
          
 if __name__ == "__main__":

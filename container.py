@@ -3,6 +3,7 @@
 
 from typing import Dict, Any, Optional, Callable, TypeVar, Type
 import threading
+import time
 from datetime import datetime
 import networkx as nx
 import matplotlib.pyplot as plt
@@ -40,6 +41,8 @@ class Container:
             self._transients: Dict[str, Callable] = {}
             self._creating: set = set() 
             self._creation_order = []
+            self._child_s = []   # timing stack (seconds spent in nested dependencies)
+            self.timings = []    # (name, total_s, own_s) for every dependency built this run
             self._lock = threading.RLock()
             self._initialized = True
             self._register_dependencies()
@@ -160,6 +163,8 @@ class Container:
 
                 self._creating.add(name)
                 self._creation_order.append(name)
+                _t0 = time.perf_counter()   # per-dependency build timing
+                self._child_s.append(0.0)
 
                 try:
                     instance = self._factories[name]()
@@ -173,7 +178,12 @@ class Container:
                 finally:
                     self._creating.remove(name)
                     self._creation_order.remove(name)
-                    print(f"Finished creating: {name}")
+                    _total = time.perf_counter() - _t0
+                    _own = _total - self._child_s.pop()
+                    if self._child_s:
+                        self._child_s[-1] += _total
+                    self.timings.append((name, _total, _own))
+                    print(f"Finished creating: {name}  [timing] total {_total:.1f}s, own {_own:.1f}s")
 
             # Check if it's a transient
             if name in self._transients:
@@ -188,6 +198,12 @@ class Container:
 
             raise ValueError(f"Dependency '{name}' not registered")
         
+    def print_timing_summary(self, top: int = 8):
+        """Print the dependencies that took longest to build (own time excludes nested deps)."""
+        print(f"[timing] slowest dependencies (top {top} by own time):")
+        for name, total, own in sorted(self.timings, key=lambda t: t[2], reverse=True)[:top]:
+            print(f"[timing]   {name:<40} own {own:6.1f}s   total {total:6.1f}s")
+
     def get_typed(self, dependency_type: Type[T], name: Optional[str] = None) -> T:
         """Get a typed dependency"""
         key = name or dependency_type.__name__.lower()

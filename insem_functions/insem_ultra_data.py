@@ -22,6 +22,10 @@ class InsemUltraData:
     def process(self):
         self.data       = self.MB.data
         self.status_col = self.SD.status_col
+        self.last_calf  = self.IUB.last_calf
+        self.last_stop  = self.IUB.last_stop        
+        self.wy_ids_df = pd.DataFrame(self.data['wy_ids'], columns=['wy_id'])
+
         self.alive_mask = self.data['bd']['death_date'].isnull()
         self.date_format= '%m/%d/%Y'
         self.today      = pd.Timestamp(datetime.today())
@@ -60,7 +64,12 @@ class InsemUltraData:
         
         # Convert to numeric, coerce errors to NaN
         i2['i_calf_num'] = pd.to_numeric(i2['i_calf_num'], errors='coerce')
-        self.last_insem = i2.merge(self.IUB.last_calf, on='wy_id', how='left')
+        i3 = i2.merge(self.last_calf, on='wy_id', how='left')
+        i4 = i3.merge(self.wy_ids_df,
+                      on='wy_id',
+                      how='right')  #set index at wy_id_df
+
+        self.last_insem = i4
         return self.last_insem
   
 
@@ -75,7 +84,14 @@ class InsemUltraData:
         # print("Total True in mask:", mask.sum())
         i4 = self.last_insem.loc[mask].reset_index(drop=True)
         # print("i4 shape after filter:", i4.shape)
-        self.last_valid_insem = i4[['wy_id','i_calf_num', 'i_date' ,'last_calf_num']]
+
+        i5= i4.merge(self.wy_ids_df,
+                      on='wy_id',
+                      how='right')  #set index at wy_id_df
+        
+        i6= i5[['wy_id','i_calf_num', 'i_date' ,'last_calf_num']]
+
+        self.last_valid_insem = i6
         return self.last_valid_insem
     
     
@@ -86,7 +102,13 @@ class InsemUltraData:
             self.last_insem['i_calf_num'] == self.last_insem['last_calf_num']
         )].reset_index(drop=True)
   
-        self.last_invalid_insem = df[['wy_id','i_calf_num', 'i_date' ,'last_calf_num']]
+        df2 = df[['wy_id','i_calf_num', 'i_date' ,'last_calf_num']]
+
+        df3 = df2.merge(self.wy_ids_df,
+                      on='wy_id',
+                      how='right')  #set index at wy_id_df
+        
+        self.last_invalid_insem = df3
         
         return self.last_invalid_insem
 
@@ -95,11 +117,16 @@ class InsemUltraData:
     def create_last_ultra(self):
         
         u1 = self.data['u'].groupby('wy_id').last().reset_index()
-        self.last_ultra = u1.rename(columns = {'calf_num'  :'u_calf_num',
+        u2 = u1.rename(columns = {'calf_num'  :'u_calf_num',
                             'ultra_date':'u_date',
                             'readex'    : 'u_read'
                             })
-        
+
+        u3 = u2.merge(self.wy_ids_df,
+                      on='wy_id',
+                      how='right')  #set index at wy_id_df
+
+        self.last_ultra = u3
         return self.last_ultra
     
     
@@ -141,7 +168,12 @@ class InsemUltraData:
                 ] = ''
 
    
-        self.last_valid_ultra = valid_ultra2.drop(columns =  ['last_calf_num','i_date'])
+        valid_ultra3 = valid_ultra2.drop(columns =  ['last_calf_num','i_date'])
+        valid_ultra4 = valid_ultra3.merge(self.wy_ids_df,
+                on='wy_id',
+                how='right')
+
+        self.last_valid_ultra = valid_ultra4
         
         return self.last_valid_ultra
         
@@ -158,7 +190,14 @@ class InsemUltraData:
             )
                           ].reset_index(drop=True)
         
-        self.last_invalid_ultra = df1.drop(columns=(['i_calf_num','i_date','try_num', 'typex']))     
+        df1.drop(columns=(['i_calf_num','i_date','try_num', 'typex']))   
+
+        df2 = df1.merge(self.wy_ids_df,
+                on='wy_id',
+                how='right')
+
+
+        self.last_invalid_ultra = df2
            
         return self.last_invalid_ultra        
         
@@ -169,23 +208,22 @@ class InsemUltraData:
         df3  = self.last_valid_insem .merge( right = self.last_valid_ultra,
                               how='left',
                               on='wy_id' )        
-        
-        last_calf_cols = self.IUB.last_calf[['last_calf_bdate', 'last_calf_age']]
+
+
+        last_calf_cols = self.last_calf[['wy_id','last_calf_bdate', 'last_calf_age']]
         
         df3a = df3 . merge(
-            last_calf_cols.reset_index(),
+            last_calf_cols,
             on = 'wy_id',
-            how='outer'
+            how='left'
             )
         
 
-        last_stop_cols = self.IUB.last_stop[['stop_calf_num','last_stop_date']]
-        
-        last_stop_cols.index.name = 'wy_id'
+        last_stop_cols = self.last_stop[['wy_id','stop_calf_num','last_stop_date']]
+
         df4 = df3a.merge(
-            last_stop_cols.reset_index(),
-            left_on='wy_id',
-            right_index=True, 
+            last_stop_cols,
+            on='wy_id',
             how='left' )  
         
         df4['age_insem'] =  (self.today - df4['i_date']).dt.days
@@ -200,19 +238,19 @@ class InsemUltraData:
         # Convert status_col (DataFrame with dynamic column name) to wy_id, status format
         status_df = self.status_col.reset_index()
         status_df.columns=['wy_id','status']
-        df5 = df5.merge(status_df, on='wy_id',how='left')
+        df5a = df5.merge(status_df, on='wy_id',how='left')
 
-        df6 = df5[(df5['status'].notna()) & (df5['status'] != 'gone')].copy()
+        df6 = df5a[(df5a['status'].notna()) & (df5a['status'] != 'gone')].copy()
         df6['exp_drydate'] = df6['expected_bdate'] - timedelta(days=61)
         
         alive_ids = self.data['bd'].loc[self.alive_mask, 'wy_id']
-        df7 = df6[df6['wy_id'].isin(alive_ids)].copy()
-        df7 = df7.drop(columns='wy_id_x').reset_index(drop=True)
-        self.df8 = df7
+        self.df7 = df6[df6['wy_id'].isin(alive_ids)].copy()
+        return self.df7
+        
     
     def create_allx(self):
         
-        self.allx = self.df8[
+        self.allx = self.df7[
             [
             'wy_id',
             'status',
@@ -233,9 +271,9 @@ class InsemUltraData:
             'i_check',
             'u_check1',
             'u_check2'
-            # 'updated'
             ]
-        ]
+            ]
+        
         
         self.all_milking = self.allx[self.allx['status'] == 'milking']
         self.all_dry     = self.allx[self.allx['status'] == 'dry']
@@ -257,7 +295,7 @@ class InsemUltraData:
             |
             self.all_not_preg['i_date'] .isnull()
             
-        ]
+        ].reset_index(drop=True)
 
 
 
@@ -277,10 +315,10 @@ class InsemUltraData:
             ]
         ]
 
-        notpreg2 = notpreg2.rename(columns={'u_check2' : 'ultra-insem days'})
-        notpreg2 = notpreg2.sort_values('ultra-insem days', ascending=False).reset_index(drop=True)
+        notpreg2 = notpreg2.rename(columns={'u_check2' : 'ultra_insem_days'})
+        notpreg2 = notpreg2.sort_values('ultra_insem_days', ascending=False).reset_index(drop=True)
 
-        notpreg3 = notpreg2.loc[(notpreg2['status'] == 'M')]
+        notpreg3 = notpreg2.loc[(notpreg2['status'] == 'milking')]
         self.not_preg = notpreg3
 
         self.no_insem = notpreg3.loc[
@@ -290,16 +328,15 @@ class InsemUltraData:
         return self.not_preg, self.no_insem
     
     
-
     def write_to_csv(self):
         output_dir = Path("/home/alanw/Documents/vsCode_output/insem")
         output_dir.mkdir(parents=True, exist_ok=True)
         
-        self.allx    .to_csv(output_dir / "allx.csv")
+        self.allx    .to_csv(output_dir / "allx.csv"    , index=False)
+        self.not_preg.to_csv(output_dir / "not_preg.csv", index=False)
+        self.no_insem.to_csv(output_dir / "no_insem.csv", index=False)
+
         
-
-
-
 if __name__ == "__main__":
     obj = InsemUltraData()
     obj.load()

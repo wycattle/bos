@@ -31,11 +31,14 @@ class MilkBasics:
             self.bd     = self.bd   .drop(columns=['type'], errors='ignore')
             
 
-            # Get last date from am_wy view for lastday/datex
-            am_wy = pd.read_sql(text('SELECT * FROM "AM_wy"'), conn)
+            # lastday / datex come from the AM_wy view, but only need its column names
+            # and its 'date' column -- NOT the whole wide matrix (the same data is
+            # read again, as needed, by MilkAggregatesBasic / WhiteboardGroups).
+            am_wy_cols  = pd.read_sql(text('SELECT * FROM "AM_wy" LIMIT 0'), conn).columns
+            am_wy_dates = pd.read_sql(text('SELECT "date" FROM "AM_wy"'), conn)['date']
 
-        self.lastday = pd.to_datetime(am_wy['date'].iloc[-1], format='%Y-%m-%d', errors='coerce')
-        self.datex   = pd.to_datetime(am_wy.columns    , format='%Y-%m-%d', errors='coerce')
+        self.lastday = pd.to_datetime(am_wy_dates.iloc[-1], format='%Y-%m-%d', errors='coerce')
+        self.datex   = pd.to_datetime(am_wy_cols          , format='%Y-%m-%d', errors='coerce')
         # Note:  'milk' is populated by MilkAggregatesBasic
         
         # date cols — self.lb / self.stop

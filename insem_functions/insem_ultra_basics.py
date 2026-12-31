@@ -10,7 +10,6 @@ tdy = pd.Timestamp.today()
 
 class InsemUltraBasics:
     def __init__(self):
-
         print(f"InsemUltraBasics instantiated by: {inspect.stack()[1].filename}")
 
     def load(self):
@@ -20,6 +19,7 @@ class InsemUltraBasics:
         
     def process(self):
         self.data = self.MB.data
+        self.wy_ids_df = pd.DataFrame(self.data['wy_ids'], columns=['wy_id'])
 
         self.df = pd.DataFrame()
         self.lbpiv = self.create_livebirths_pivot()
@@ -51,8 +51,8 @@ class InsemUltraBasics:
             'calf_num': 'first calf_num',
             'b_date': 'first calf bdate'
             }, inplace=True)
-        
-        self.first_calf = first_calf1.set_index('wy_id')
+
+        self.first_calf = first_calf1
         
         return self.first_calf
 
@@ -75,7 +75,7 @@ class InsemUltraBasics:
         last_calf2['last_calf_age'] = (
             tdy - last_calf2['last_calf_bdate']).dt.days
 
-        self.last_calf = last_calf2.set_index('wy_id')  # keep index for consistency
+        self.last_calf = last_calf2
         
         return self.last_calf
     
@@ -87,9 +87,12 @@ class InsemUltraBasics:
             'stop'        : 'max'
         })  .reset_index() 
 
-        self.last_stop = last_stop1.reindex(self.data['wy_ids'])
-        self.last_stop = self.last_stop.rename(columns = {'lact_num':'stop_calf_num','stop':'last_stop_date'})       
-        self.last_stop = self.last_stop.fillna({'last_stop_date': np.nan})
+        self.last_stop = last_stop1.merge(self.wy_ids_df,
+            on='wy_id',
+            how='right'
+            )
+        
+        self.last_stop = self.last_stop.rename(columns = {'index' : 'wy_id','lact_num':'stop_calf_num','stop':'last_stop_date'})       
 
         return self.last_stop
     

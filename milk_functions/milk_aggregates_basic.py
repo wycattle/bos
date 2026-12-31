@@ -7,9 +7,11 @@ No insem dependency — safe to load before StatusData.
 
 
 import inspect
+import time
 import pandas as pd
 import numpy as np
 from pathlib import Path
+from sqlalchemy import text
 
 from container import get_dependency
 from   pipeline.neon.neon_connect import get_engine, read_sql_table_traced
@@ -34,40 +36,57 @@ class MilkAggregatesBasic:
 
         # Methods
 
+        t0 = time.perf_counter()
         [self.maxcols, self.idx_am, self.idx_pm,
          self.wy_am_np, self.wy_pm_np,
          self.liters_am_np, self.liters_pm_np
          ] = self.basics()
+        t1 = time.perf_counter()
 
-        [self.am, self.pm, 
+        [self.am, self.pm,
          self.fullday_preClean,
          self.fullday_lastdate] = self.fullday_calc()
-        
-        [self.fullday, 
-         self.fullday_row_sum, 
+        t2 = time.perf_counter()
+
+        [self.fullday,
+         self.fullday_row_sum,
          self.fullday_col_sum,
          self.fullday_milking_count] = self.fullday_interpolation()
-        
+        t3 = time.perf_counter()
+
         self.fullday_stats = self.create_fullday_stats()
+        t4 = time.perf_counter()
+
+        # basics() = Neon reads (network); the rest is local compute
+        print(f"[timing] milk_aggregates_basic: basics/Neon reads {t1 - t0:.2f}s | "
+              f"fullday_calc {t2 - t1:.3f}s | interpolation {t3 - t2:.3f}s | "
+              f"stats {t4 - t3:.3f}s | local compute total {t4 - t1:.3f}s")
 
         # MB milk gets populated here to avoice circularity
         self.MB.data['milk'] = self.fullday_preClean
 
     def basics(self):
-        # Read milk_transpose from Neon — four targeted queries
+        # Read milk_transpose from Neon -- ONE query for all four types (each query is a
+        # network round trip, which is what costs time over a distant VPN exit), then
+        # split by 'type' locally.
         engine = get_engine()
         with engine.connect() as conn:
-            def _read_type(type_name):
-                sql = f"SELECT * FROM milk_transpose WHERE type = '{type_name}' ORDER BY date"
-                return (pd.read_sql(sql, conn)
-                          .drop(columns=['type'])
-                          .set_index('date')  #this is the first col 'name' in neon milk_transpose
-                          .T)
+            all_types = pd.read_sql(
+                text("SELECT * FROM milk_transpose "
+                     "WHERE type IN ('AM_liters', 'AM_wy', 'PM_liters', 'PM_wy') "
+                     "ORDER BY date"),
+                conn)
 
-            self.AM_liters = _read_type('AM_liters')
-            self.AM_wy     = _read_type('AM_wy')
-            self.PM_liters = _read_type('PM_liters')
-            self.PM_wy     = _read_type('PM_wy')
+        def _of_type(type_name):
+            return (all_types[all_types['type'] == type_name]
+                      .drop(columns=['type'])
+                      .set_index('date')  #this is the first col 'name' in neon milk_transpose
+                      .T)
+
+        self.AM_liters = _of_type('AM_liters')
+        self.AM_wy     = _of_type('AM_wy')
+        self.PM_liters = _of_type('PM_liters')
+        self.PM_wy     = _of_type('PM_wy')
 
         self.datex = pd.to_datetime(self.AM_liters.columns, errors="coerce")
         print('last index value ', self.datex[-1])
@@ -191,6 +210,9 @@ class MilkAggregatesBasic:
         interpolated = self.fullday_preClean.interpolate(method='linear', limit_area='inside', axis=0)
 
         fullday_imputed_mask = self.fullday_preClean.isna() & fullday_wet_mask & interpolated.notna()
+        # How many blank cells inside a lactation window did interpolation actually fill?
+        # If this stays 0 run after run, the interpolation step is doing nothing.
+        print(f"[timing] fullday interpolation filled {int(fullday_imputed_mask.sum().sum())} cells")
         fullday_clean_1 = self.fullday_preClean.where(~fullday_wet_mask, interpolated)
         
         self.fullday = fullday_clean_1.loc[self.start_date :, :]

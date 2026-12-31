@@ -128,7 +128,7 @@ class WeeklyLactations():
               
 
     def write_to_csv(self):
-        output_dir = Path("/home/alanw/Documents/vsCode_output/milk")
+        output_dir = Path("/home/alanw/Documents/vsCode_output/milk/lactations")
         output_dir.mkdir(parents=True, exist_ok=True)        
         
         max_liters_df = pd.DataFrame(self.max_liters)

@@ -2,9 +2,10 @@
 
 import inspect
 import pandas as pd
+from sqlalchemy import text
 
 from container import get_dependency
-from pipeline.neon.neon_connect import get_engine, read_sql_table_traced
+from pipeline.neon.neon_connect import get_engine
 
 
 class WhiteboardGroups:
@@ -16,7 +17,6 @@ class WhiteboardGroups:
         self.engine = get_engine()
 
         # inputs
-        self.start      = pd.to_datetime("2026-09-10")
         self.am_wy      = None
         self.counts     = None
         self.tenday_avg = None
@@ -34,15 +34,21 @@ class WhiteboardGroups:
     def process(self):
         # ---------- query ----------
         with self.engine.connect() as conn:
-            am_wy        = read_sql_table_traced('AM_wy', conn)
-            group_counts = read_sql_table_traced('group_counts', conn)
+            # Only the newest date is needed: take just AM_wy's latest row, and just the
+            # group_counts rows for that same date, instead of downloading the histories.
+            am_wy        = pd.read_sql(
+                text('SELECT * FROM "AM_wy" WHERE "date" = (SELECT MAX("date") FROM "AM_wy")'),
+                conn)
+            group_counts = pd.read_sql(
+                text('SELECT * FROM group_counts '
+                     'WHERE datex::date = (SELECT MAX("date")::date FROM "AM_wy")'),
+                conn)
 
         # ---------- normalize dates ----------
         am_wy["date"]         = pd.to_datetime(am_wy["date"]).dt.normalize()
         group_counts["datex"] = pd.to_datetime(group_counts["datex"]).dt.normalize()
 
-        # ---------- last day (group_counts drives the date) ----------
-        am_wy        = am_wy[am_wy["date"] >= self.start]
+        # ---------- last day (the newest AM_wy date) ----------
         last_day     = am_wy["date"].max()
         group_counts = group_counts[group_counts["datex"] == last_day]
 

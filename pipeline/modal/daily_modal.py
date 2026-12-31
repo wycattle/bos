@@ -7,9 +7,11 @@ Each caller pushes the correct project root onto sys.path BEFORE
 importing this module, so there is no sys.path.insert here.
 """
 
-from container import get_dependency
+import time
+
+from container import container, get_dependency
 from pipeline.neon.format_for_neon import FormatForNeon
-from pipeline.neon.neon_connect import get_engine
+from pipeline.neon.neon_connect import get_engine, print_db_stats
 
 
 class DailyModal:
@@ -83,6 +85,7 @@ class DailyModal:
         })
 
     def load_and_process(self):
+        t_start = time.perf_counter()
         if {"tenday", "halfday"} & self.targets:
             self.MA = get_dependency('milk_aggregates')
         if {"fullday", "fullday_stats"} & self.targets:
@@ -96,8 +99,27 @@ class DailyModal:
         if "daily_milk_vs_fullday" in self.targets:
             self.DMVF = get_dependency('daily_milk_vs_fullday')
 
+        t_load = time.perf_counter()
+        print_db_stats("after load")
+
         self.createDailyData()
         self.write_to_neon(get_engine(branch=self.branch))
+        t_end = time.perf_counter()
+        print_db_stats("after write")
+        self.print_timing_summary(t_load - t_start, t_end - t_load, t_end - t_start)
+
+    @staticmethod
+    def print_timing_summary(load_s, write_s, total_s):
+        """Last thing printed, so it is visible in the terminal window at 'Press Enter to exit'."""
+        print("\n" + "=" * 60)
+        print(f"[timing] SUMMARY   load {load_s:.1f}s   write {write_s:.1f}s   TOTAL {total_s:.1f}s")
+        container.print_timing_summary()
+        print("[timing] table writes:")
+        for table, shape, secs, recreated in FormatForNeon.write_log:
+            print(f"[timing]   {table:<36} {secs:6.1f}s   {str(shape):<14} "
+                  f"{'recreated' if recreated else 'truncate+load'}")
+        print_db_stats("overall")
+        print("=" * 60)
 
     def createDailyData(self):
         """Pull raw dataframes only. Dtype coercion happens in FormatForNeon at write time."""
@@ -119,27 +141,23 @@ class DailyModal:
             self.daily_milk_vs_fullday_formatted = self.DMVF.daily_milk_vs_fullday.copy()
 
     def write_to_neon(self, engine):
+        # (target, formatter, dataframe, table, extra write options) -- all selected
+        # targets are written together by FormatForNeon.write_many, which batches the
+        # column check and TRUNCATE for every table into single statements.
+        plan = [
+            ("tenday",                 self.tenday_fmt,                 "tenday_formatted",                 dict(pk_col='wy_id')),
+            ("halfday",                self.halfday_fmt,                "halfday_formatted",                {}),
+            ("fullday",                self.fullday_fmt,                "fullday_formatted",                dict(indexed_date=True)),
+            ("wb_groups",              self.groups_fmt,                 "wb_groups_formatted",              dict(pk_col='wy_id')),
+            ("max_days_per_period",    self.max_days_per_period_fmt,    "max_days_per_period_formatted",    dict(pk_col='wy_id')),
+            ("lactation_totals_live",  self.lactation_totals_live_fmt,  "lactation_totals_live_formatted",  dict(pk_col='wy_id')),
+            ("fullday_stats",          self.fullday_stats_fmt,          "fullday_stats_formatted",          dict(pk_col='wy_id')),
+            ("daily_milk_vs_fullday",  self.daily_milk_vs_fullday_fmt,  "daily_milk_vs_fullday_formatted",  dict(pk_col='datex')),
+        ]
+        jobs = [dict(fmt=fmt, df=getattr(self, table_name), table_name=table_name, **opts)
+                for target, fmt, table_name, opts in plan if target in self.targets]
         with engine.begin() as conn:
-            if "tenday" in self.targets:
-                self.tenday_fmt.write_conn(self.tenday_formatted, 'tenday_formatted', conn, pk_col='wy_id')
-            if "halfday" in self.targets:
-                self.halfday_fmt.write_conn(self.halfday_formatted, 'halfday_formatted', conn)
-            if "fullday" in self.targets:
-                self.fullday_fmt.write_conn(self.fullday_formatted, 'fullday_formatted', conn, indexed_date=True)
-            if "wb_groups" in self.targets:
-                self.groups_fmt.write_conn(self.wb_groups_formatted, 'wb_groups_formatted', conn, pk_col='wy_id')
-            if "max_days_per_period" in self.targets:
-                self.max_days_per_period_fmt.write_conn(
-                    self.max_days_per_period_formatted, 'max_days_per_period_formatted', conn, pk_col='wy_id')
-            if "lactation_totals_live" in self.targets:
-                self.lactation_totals_live_fmt.write_conn(
-                    self.lactation_totals_live_formatted, 'lactation_totals_live_formatted', conn, pk_col='wy_id')
-            if "fullday_stats" in self.targets:
-                self.fullday_stats_fmt.write_conn(
-                    self.fullday_stats_formatted, 'fullday_stats_formatted', conn, pk_col='wy_id')
-            if "daily_milk_vs_fullday" in self.targets:
-                self.daily_milk_vs_fullday_fmt.write_conn(
-                    self.daily_milk_vs_fullday_formatted, 'daily_milk_vs_fullday_formatted', conn, pk_col='datex')
+            FormatForNeon.write_many(jobs, conn)
 
 
 if __name__ == "__main__":

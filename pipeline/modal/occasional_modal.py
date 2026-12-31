@@ -27,7 +27,6 @@ class OccasionalModal:
         "next_ultra_check", 
         "i_u_merge",
         "allx", 
-        "ipiv_data",
         "feed_cost_pivot", 
         "cost_xfeed_pivot",
         "ipiv_pivot_table", 
@@ -64,11 +63,9 @@ class OccasionalModal:
             "days_milking": "int", "i_calf_num": "int", "i_date": "date",
             "age_insem": "int", "u_calf_num": "int", "u_date": "date", "u_read": "text",
             "age_ultra": "int", "expected_bdate": "date", "exp_drydate": "date",
-            "i_check": "int", "u_check1": "int", "u_check2": "int", "updated": "date",
+            "i_check": "int", "u_check1": "int", "u_check2": "int", "ultra_insem_days": "int", "updated": "date",
         })
-        self.ipiv_data_fmt = FormatForNeon(schema={
-            "wy_id": "int", "lact_num": "int", "try_num": "int", "insem_date": "date",
-        })
+
         self.feed_cost_pivot_fmt = FormatForNeon(schema={
             "datex": "date", "desc_2": "text", "value": "float",
         })
@@ -82,7 +79,6 @@ class OccasionalModal:
         self.net_revenue_table_fmt = FormatForNeon(
             schema={"datex": "date", "income": "float", "cost": "float", "net_revenue": "float"},
         )
-     
         
         self.net_income_table_fmt = FormatForNeon(schema={
             "datex":"date","avg_liters":"float","income":"float","feed_cost":"float",
@@ -97,8 +93,7 @@ class OccasionalModal:
             self.IUM = get_dependency('i_u_merge')
         if "allx" in self.targets:
             self.IUD = get_dependency('insem_ultra_data')
-        if "ipiv_data" in self.targets:
-            self.IPIV = get_dependency('ipiv_data')
+
         if {"feed_cost_pivot", "cost_xfeed_pivot"} & self.targets:
             self.FB = get_dependency('finance_basics')
         if "ipiv_pivot_table" in self.targets:
@@ -120,14 +115,15 @@ class OccasionalModal:
         if "allx" in self.targets:
             self.allx_formatted = self.IUD.allx.copy()
             self.allx_formatted['updated'] = pd.Timestamp.now()
-        if "ipiv_data" in self.targets:
-            self.ipiv_data_formatted = self.IPIV.ipiv_data.copy()
+            self.allx_formatted['ultra_insem_days'] = self.allx_formatted['u_check2']  # used by not_preg_formatted view
+
         if "feed_cost_pivot" in self.targets:
             self.feed_cost_pivot_formatted = self.FB.feed_cost_pivot.copy()
         if "cost_xfeed_pivot" in self.targets:
             self.cost_x_feed_formatted = self.FB.cost_xfeed_pivot_long.copy()
         if "ipiv_pivot_table" in self.targets:
             self.ipiv_pivot_table_formatted = self.IPIVT.ipiv_pivot_table.copy()
+
         if "net_revenue" in self.targets:
             self.net_revenue_table_formatted = self.NR.total_net_revenue_monthly.copy()
             print('nr table formatted   ', self.net_revenue_table_formatted)#debug print
@@ -143,9 +139,7 @@ class OccasionalModal:
                 self.ium_fmt.write_conn(self.i_u_merge_formatted, 'iu_merge_formatted', conn)
             if "allx" in self.targets:
                 self.allx_fmt.write_conn(self.allx_formatted, 'allx_formatted', conn, pk_col='wy_id')
-            if "ipiv_data" in self.targets:
-                self.ipiv_data_fmt.write_conn(self.ipiv_data_formatted, 'ipiv_data_formatted', conn,
-                    pk_col=['wy_id', 'lact_num', 'try_num'])
+
             if "feed_cost_pivot" in self.targets:
                 self.feed_cost_pivot_fmt.write_conn(self.feed_cost_pivot_formatted, 'feed_cost_pivot_formatted', conn,
                     pk_col=['datex', 'desc_2'])
