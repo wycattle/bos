@@ -83,11 +83,15 @@ class MilkAggregates:
         milkers=lastrow.dropna(axis=1).columns.tolist()    
          # note that this drops cows from tenday that are gone on that last day
        
-        self.tenday1 = self.fullday.iloc[-10:,:].copy() # has all wy's, datex index
+        # sort_index() puts the rows in true date order while the index is still real
+        # dates (with a year), so the column headers built below are in chronological
+        # order even across New Year. The dashboard shows the columns in the order the
+        # table has them and does no sorting of its own.
+        self.tenday1 = self.fullday.iloc[-10:,:].sort_index().copy() # has all wy's, datex index
         tenday2 = self.tenday1.loc[:,milkers]           # has milkers only
         
         tenday_cols1 = self.tenday1.index.to_list() #datex
-        tenday_cols  = [date.strftime('%m-%d') for date in tenday_cols1]   #date headers for the 10 days of liters  
+        tenday_cols  = [date.strftime('%m-%d') for date in tenday_cols1]   #date headers (MM-DD) for the 10 days of liters, already in chronological order
      
         tendayT=tenday2.T #date col headers
         tendayT.index.astype(int) #wy_ids
